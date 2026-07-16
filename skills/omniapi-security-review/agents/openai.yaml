@@ -1,0 +1,13 @@
+display_name: OmniAPI Security Review
+description: >-
+  Audits an existing OmniAPI integration for secret exposure, insecure token
+  storage, missing authorization checks, error-mapping leaks, and logging
+  hygiene issues, and reports severity-ranked findings without changing code
+  unless explicitly asked to fix them.
+category: security
+tags:
+  - omniapi
+  - security-review
+  - audit
+  - authentication
+source_repo: https://github.com/Immortep99/OmniApi
