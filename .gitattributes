@@ -1,0 +1,13 @@
+* text=auto eol=lf
+
+*.sh text eol=lf
+scripts/validate-all text eol=lf
+scripts/package-all text eol=lf
+scripts/test-all text eol=lf
+skills/*/scripts/* text eol=lf
+
+*.zip binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
