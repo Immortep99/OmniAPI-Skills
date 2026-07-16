@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Validate every skill under skills/ against the repository's structural rules.
+
+Checks, per skill directory:
+  - SKILL.md exists and has YAML frontmatter with exactly `name` and `description`.
+  - `name` matches the directory name, is lowercase/hyphenated, and doesn't contain "skill".
+  - `description` is non-empty.
+  - agents/openai.yaml exists and parses as YAML.
+  - Relative markdown links inside SKILL.md and references/**/*.md resolve to real files.
+  - Any *.sh under scripts/ is executable and passes `bash -n` (syntax only).
+
+Exits non-zero if any skill fails any check.
+"""
+import pathlib
+import re
+import stat
+import subprocess
+import sys
+
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is required: pip install pyyaml", file=sys.stderr)
+    sys.exit(2)
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+SKILLS_DIR = REPO_ROOT / "skills"
+NAME_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+
+
+def frontmatter(text: str):
+    if not text.startswith("---"):
+        return None, "missing frontmatter delimiter"
+    end = text.find("\n---", 3)
+    if end == -1:
+        return None, "unterminated frontmatter"
+    raw = text[3:end]
+    try:
+        data = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        return None, f"invalid YAML: {exc}"
+    if not isinstance(data, dict):
+        return None, "frontmatter is not a mapping"
+    return data, None
+
+
+def check_links(md_path: pathlib.Path, errors: list):
+    text = md_path.read_text(encoding="utf-8")
+    for match in LINK_RE.finditer(text):
+        target = match.group(1).strip()
+        if target.startswith(("http://", "https://", "#", "mailto:")):
+            continue
+        target_path = (md_path.parent / target.split("#")[0]).resolve()
+        if not target_path.exists():
+            errors.append(f"{md_path.relative_to(REPO_ROOT)}: dead link -> {target}")
+
+
+def check_scripts(skill_dir: pathlib.Path, errors: list):
+    scripts_dir = skill_dir / "scripts"
+    if not scripts_dir.is_dir():
+        return
+    for script in scripts_dir.glob("*.sh"):
+        mode = script.stat().st_mode
+        if not (mode & stat.S_IXUSR):
+            errors.append(f"{script.relative_to(REPO_ROOT)}: not executable (chmod +x)")
+        result = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
+        if result.returncode != 0:
+            errors.append(f"{script.relative_to(REPO_ROOT)}: bash -n failed: {result.stderr.strip()}")
+
+
+def validate_skill(skill_dir: pathlib.Path) -> list:
+    errors = []
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.is_file():
+        errors.append(f"{skill_dir.name}: missing SKILL.md")
+        return errors
+
+    data, err = frontmatter(skill_md.read_text(encoding="utf-8"))
+    if err:
+        errors.append(f"{skill_dir.name}/SKILL.md: {err}")
+    else:
+        extra_keys = set(data.keys()) - {"name", "description"}
+        if extra_keys:
+            errors.append(f"{skill_dir.name}/SKILL.md: frontmatter has extra keys {sorted(extra_keys)}")
+        name = data.get("name")
+        if name != skill_dir.name:
+            errors.append(f"{skill_dir.name}/SKILL.md: name '{name}' does not match directory name")
+        if not name or not NAME_RE.match(name):
+            errors.append(f"{skill_dir.name}/SKILL.md: name '{name}' is not lowercase-hyphenated")
+        if name and "skill" in name:
+            errors.append(f"{skill_dir.name}/SKILL.md: name must not contain the word 'skill'")
+        description = data.get("description", "")
+        if not description or not description.strip():
+            errors.append(f"{skill_dir.name}/SKILL.md: description is empty")
+
+    openai_yaml = skill_dir / "agents" / "openai.yaml"
+    if not openai_yaml.is_file():
+        errors.append(f"{skill_dir.name}: missing agents/openai.yaml")
+    else:
+        try:
+            yaml.safe_load(openai_yaml.read_text(encoding="utf-8"))
+        except yaml.YAMLError as exc:
+            errors.append(f"{skill_dir.name}/agents/openai.yaml: invalid YAML: {exc}")
+
+    md_files = [skill_md] + list((skill_dir / "references").rglob("*.md")) if (skill_dir / "references").is_dir() else [skill_md]
+    for md_file in md_files:
+        check_links(md_file, errors)
+
+    check_scripts(skill_dir, errors)
+    return errors
+
+
+def check_repo_docs(errors: list):
+    """Dead-link check for top-level docs that aren't part of any single skill."""
+    candidates = [REPO_ROOT / "README.md", REPO_ROOT / "CONTRIBUTING.md", REPO_ROOT / "SECURITY.md"]
+    candidates += list((REPO_ROOT / "docs").rglob("*.md")) if (REPO_ROOT / "docs").is_dir() else []
+    for md_file in candidates:
+        if md_file.is_file():
+            check_links(md_file, errors)
+
+
+def main() -> int:
+    if not SKILLS_DIR.is_dir():
+        print(f"No skills/ directory found at {SKILLS_DIR}", file=sys.stderr)
+        return 1
+
+    skill_dirs = sorted(p for p in SKILLS_DIR.iterdir() if p.is_dir())
+    if not skill_dirs:
+        print("No skills found under skills/", file=sys.stderr)
+        return 1
+
+    all_errors = []
+    for skill_dir in skill_dirs:
+        errors = validate_skill(skill_dir)
+        status = "OK" if not errors else "FAIL"
+        print(f"[{status}] {skill_dir.name}")
+        all_errors.extend(errors)
+
+    repo_doc_errors = []
+    check_repo_docs(repo_doc_errors)
+    print(f"[{'OK' if not repo_doc_errors else 'FAIL'}] repo-level docs (README/CONTRIBUTING/SECURITY/docs/)")
+    all_errors.extend(repo_doc_errors)
+
+    if all_errors:
+        print("\nErrors:")
+        for err in all_errors:
+            print(f"  - {err}")
+        return 1
+
+    print(f"\nAll {len(skill_dirs)} skill(s) and repo-level docs valid.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
