@@ -1,0 +1,15 @@
+display_name: OmniAPI Integrator
+description: >-
+  Connects any app (web, mobile, desktop, CLI, backend, bot, or AI agent) to
+  the OmniAPI backend safely — analyzes both the target app and the OmniAPI
+  source first, then plans and implements auth, key-value storage, per-app
+  routing, 2FA, and passkey integrations without inventing endpoints or
+  environment variables.
+category: integration
+tags:
+  - omniapi
+  - authentication
+  - rest-api
+  - integration
+  - security
+source_repo: https://github.com/Immortep99/OmniApi
