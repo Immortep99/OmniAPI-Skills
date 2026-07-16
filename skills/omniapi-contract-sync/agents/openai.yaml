@@ -1,0 +1,12 @@
+display_name: OmniAPI Contract Sync
+description: >-
+  Re-derives OmniAPI's real API contract from its source and reconciles it
+  against cached documentation and hand-written client types, flagging or
+  fixing drift without adding new integration features.
+category: maintenance
+tags:
+  - omniapi
+  - contract
+  - drift-detection
+  - sync
+source_repo: https://github.com/Immortep99/OmniApi
